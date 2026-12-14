@@ -1,0 +1,8 @@
+{
+  "broken_email_sent": false,
+  "first_failure_at": null,
+  "last_error": null,
+  "last_transition_at": "2026-12-14T16:30:13.081540+00:00",
+  "status": "offline",
+  "status_detail": "is-offline color-offline (tag='Offline')"
+}
