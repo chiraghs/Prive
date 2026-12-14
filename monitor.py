@@ -333,7 +333,12 @@ def main() -> int:
     parser.add_argument(
         "--verify-url",
         default="",
-        help="Check a profile/room URL without updating state.json or sending alerts.",
+        help="Check a profile/room URL without updating state.json.",
+    )
+    parser.add_argument(
+        "--verify-send-email",
+        action="store_true",
+        help="When used with --verify-url, also send a verification email with the result.",
     )
     args = parser.parse_args()
 
@@ -346,6 +351,8 @@ def main() -> int:
     if verify_url:
         target_url = normalize_profile_url(verify_url)
         slug = extract_slug(target_url)
+        display_name = slug.replace("-", " ").title()
+        send_verify_email = args.verify_send_email or env_flag("VERIFY_SEND_EMAIL", default=False)
         log(f"Running in verify mode (state.json will NOT be modified): {target_url}")
         try:
             html = fetch_profile_html(target_url)
@@ -354,6 +361,20 @@ def main() -> int:
             log(f"BLOCKED: {exc}")
             return 0
         log(f"VERIFY RESULT for {target_url}: {status.upper()} [{detail}]")
+        if send_verify_email:
+            now_utc = datetime.now(timezone.utc)
+            ist_str, utc_str = format_timestamps(now_utc)
+            subject = f"[VERIFY] {display_name} is {status}"
+            body = (
+                f"End-to-end verification check for {display_name}.\n\n"
+                f"Detected status: {status.upper()}\n"
+                f"Status detail: {detail}\n"
+                f"Time (IST): {ist_str}\n"
+                f"Time (UTC): {utc_str}\n"
+                f"Profile: {target_url}\n\n"
+                "state.json was not modified."
+            )
+            send_email(subject, body)
         return 0
 
     send_offline_email = env_flag("SEND_OFFLINE_EMAIL", default=False)

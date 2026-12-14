@@ -11,10 +11,15 @@ on:
         default: false
         type: boolean
       verify_url:
-        description: "Optional profile/room URL to verify detection (no state change, no email)"
+        description: "Optional profile/room URL to verify detection (no state change)"
         required: false
         default: ""
         type: string
+      verify_send_email:
+        description: "When using verify_url, also send an email with the detected status"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -50,6 +55,7 @@ jobs:
           SEND_OFFLINE_EMAIL: "false"
           TEST_EMAIL: ${{ inputs.test_email || 'false' }}
           VERIFY_URL: ${{ inputs.verify_url || '' }}
+          VERIFY_SEND_EMAIL: ${{ inputs.verify_send_email || 'false' }}
         run: python monitor.py
 
       - name: Commit state.json if changed
