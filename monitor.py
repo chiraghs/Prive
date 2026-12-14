@@ -199,10 +199,24 @@ def fetch_profile_html(url: str) -> str:
     raise RuntimeError(f"Failed to fetch profile after {MAX_RETRIES} attempts: {last_exc}")
 
 
-def parse_profile_status(html: str) -> tuple[str, str]:
+def normalize_profile_url(url: str) -> str:
+    """Convert /us/room/<slug> links to /us/<slug> profile URLs."""
+    cleaned = url.strip()
+    if "/room/" in cleaned:
+        normalized = cleaned.replace("/room/", "/", 1)
+        log(f"Normalized room URL {cleaned} -> profile URL {normalized}")
+        return normalized
+    return cleaned
+
+
+def extract_slug(url: str) -> str:
+    return url.rstrip("/").rsplit("/", 1)[-1].lower()
+
+
+def parse_profile_status(html: str, expected_slug: str = "thay-ksada") -> tuple[str, str]:
     """Extract online/offline status from server-rendered Camera Prive HTML.
 
-    Primary indicator:
+    Primary (and only trusted) indicator:
       <a class="header-profile__avatar-link js-performer-avatar ..."
          data-profile="https://cameraprive.com/us/thay-ksada"
          data-status="is-offline color-offline">
@@ -210,13 +224,16 @@ def parse_profile_status(html: str) -> tuple[str, str]:
         <span class="header-profile__tag">Offline</span>
       </a>
 
-    Fallback indicator:
-      <body id="main" class="offline ">
+    When online, verified live on /us/isadora-porto:
+      data-status="is-free color-free" and <span class="header-profile__tag">Online</span>.
+
+    Note: <body id="main" class="offline "> stays "offline " even when a performer
+    is live, so it is intentionally NOT used as a fallback.
     """
     soup = BeautifulSoup(html, "html.parser")
 
     title_text = soup.title.get_text(" ", strip=True).lower() if soup.title else ""
-    if "thay ksada" not in title_text and "camera prive" not in title_text:
+    if "camera prive" not in title_text and expected_slug.replace("-", " ") not in title_text:
         raise ParseError(
             f"Unexpected page title ({title_text!r}); page may be blocked or challenged."
         )
@@ -225,7 +242,7 @@ def parse_profile_status(html: str) -> tuple[str, str]:
     avatar = None
     for candidate in avatar_candidates:
         data_profile = (candidate.get("data-profile") or "").lower()
-        if "thay-ksada" in data_profile:
+        if expected_slug in data_profile:
             avatar = candidate
             break
     if avatar is None and avatar_candidates:
@@ -247,16 +264,8 @@ def parse_profile_status(html: str) -> tuple[str, str]:
 
         raise ParseError(f"Unrecognized data-status value: {raw_status!r}")
 
-    body = soup.find("body", id="main") or soup.body
-    if body is not None:
-        body_classes = {c.lower() for c in body.get("class", [])}
-        if "offline" in body_classes:
-            return "offline", f"body.class={' '.join(sorted(body_classes))}"
-        if body_classes & {"online", "free", "nude", "private", "true_private"}:
-            return "online", f"body.class={' '.join(sorted(body_classes))}"
-
     raise ParseError(
-        "Could not locate a.js-performer-avatar[data-status] or body#main status class."
+        "Could not locate a.js-performer-avatar[data-status]; page structure may have changed."
     )
 
 
@@ -321,11 +330,30 @@ def main() -> int:
         action="store_true",
         help="Send a test email to verify SMTP configuration and exit.",
     )
+    parser.add_argument(
+        "--verify-url",
+        default="",
+        help="Check a profile/room URL without updating state.json or sending alerts.",
+    )
     args = parser.parse_args()
 
     if args.test_email or env_flag("TEST_EMAIL"):
         log("Running in test email mode.")
         send_test_email()
+        return 0
+
+    verify_url = (args.verify_url or os.environ.get("VERIFY_URL", "")).strip()
+    if verify_url:
+        target_url = normalize_profile_url(verify_url)
+        slug = extract_slug(target_url)
+        log(f"Running in verify mode (state.json will NOT be modified): {target_url}")
+        try:
+            html = fetch_profile_html(target_url)
+            status, detail = parse_profile_status(html, expected_slug=slug)
+        except BlockedError as exc:
+            log(f"BLOCKED: {exc}")
+            return 0
+        log(f"VERIFY RESULT for {target_url}: {status.upper()} [{detail}]")
         return 0
 
     send_offline_email = env_flag("SEND_OFFLINE_EMAIL", default=False)
@@ -335,7 +363,7 @@ def main() -> int:
 
     try:
         html = fetch_profile_html(PROFILE_URL)
-        current_status, detail = parse_profile_status(html)
+        current_status, detail = parse_profile_status(html, expected_slug=extract_slug(PROFILE_URL))
     except BlockedError as exc:
         # Respect 403/429: record failure state (for 2-hour alert) and exit cleanly.
         changed = handle_failure(state, str(exc), now_utc)

@@ -8,9 +8,10 @@ No Playwright or headless browser is required — the online/offline status is *
 
 - **Primary indicator:** `a.js-performer-avatar[data-status]` (present in both desktop and mobile profile headers)
   - Offline: `data-status="is-offline color-offline"` (with `<span class="header-profile__tag">Offline</span>`)
-  - Online: Camera Prive broadcast states such as `is-free`, `is-nude`, `is-private`, `is-true_private`, `is-online` (any `is-*` token other than `is-offline`)
-- **Fallback indicator:** `<body id="main" class="offline ">` (checked only if the avatar element is missing)
-- If neither indicator is found (or the page title doesn't match the profile), the run records a failure instead of guessing.
+  - Online: Camera Prive broadcast states such as `is-free`, `is-nude`, `is-private`, `is-true_private`, `is-online` (verified live on an online profile: `data-status="is-free color-free"` with tag `Online`)
+- Note: `<body id="main" class="offline ">` stays `offline` even when a performer is live, so it is intentionally **not** used.
+- If `a.js-performer-avatar[data-status]` is missing (or the page title doesn't match Camera Prive), the run records a failure instead of guessing.
+- You can verify detection against any live profile/room URL using the `verify_url` input in **Actions → Profile Online Monitor → Run workflow** (room links like `/us/room/<slug>` are normalized to `/us/<slug>` automatically, and `state.json` is not touched).
 - HTTP `403` and `429` responses are treated respectfully: the script backs off and exits cleanly without retrying or attempting to bypass protections.
 
 ## Features

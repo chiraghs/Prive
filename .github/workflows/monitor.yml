@@ -10,6 +10,11 @@ on:
         required: false
         default: false
         type: boolean
+      verify_url:
+        description: "Optional profile/room URL to verify detection (no state change, no email)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -44,10 +49,11 @@ jobs:
           EMAIL_TO: ${{ secrets.EMAIL_TO }}
           SEND_OFFLINE_EMAIL: "false"
           TEST_EMAIL: ${{ inputs.test_email || 'false' }}
+          VERIFY_URL: ${{ inputs.verify_url || '' }}
         run: python monitor.py
 
       - name: Commit state.json if changed
-        if: always() && inputs.test_email != true
+        if: always() && inputs.test_email != true && inputs.verify_url == ''
         run: |
           if [ -f state.json ] && [ -n "$(git status --porcelain state.json)" ]; then
             git config user.name "github-actions[bot]"
